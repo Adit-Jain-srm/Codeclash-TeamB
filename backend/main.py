@@ -63,8 +63,11 @@ _scheduler = None
 
 
 def _start_scheduler():
-    """Start APScheduler for periodic spike detection."""
+    """Start APScheduler for periodic spike detection. Skipped on serverless."""
     global _scheduler
+    if os.environ.get("VERCEL"):
+        logger.info("Running on Vercel serverless, skipping background scheduler")
+        return
     try:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         _scheduler = AsyncIOScheduler()
