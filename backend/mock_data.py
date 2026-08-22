@@ -18,42 +18,51 @@ import random
 from datetime import datetime, timedelta
 from typing import List, Dict
 
-BRANDS = ["NimbusPay", "nimbuspay", "@NimbusPay"]
+def _brand_variants(brand: str) -> List[str]:
+    """Build natural display variants of a brand for realistic post text.
+
+    e.g. "nimbuspay" -> ["Nimbuspay", "nimbuspay", "@Nimbuspay"]
+    Handles multi-word brands too, e.g. "acme corp" -> "@AcmeCorp".
+    """
+    clean = brand.strip()
+    title = clean.title()
+    handle = "@" + "".join(w.capitalize() for w in clean.split())
+    return [title, clean, handle]
 
 POSITIVE = [
-    "Just used {b} to split the bill, super smooth and fast! Love it ❤️",
+    "Just tried {b} and honestly it's super smooth and fast! Love it ❤️",
     "{b} customer support resolved my issue in minutes. Amazing service!",
-    "Honestly {b} is the most reliable payment app I've used.",
-    "The new {b} update is fantastic, UI feels so clean now.",
+    "Honestly {b} is the most reliable one I've used.",
+    "The new {b} update is fantastic, everything feels so clean now.",
     "Switched to {b} last month, zero complaints. Highly recommend 👍",
-    "{b} cashback rewards are actually generous, pleasantly surprised.",
-    "Sent money abroad with {b}, arrived instantly. So convenient!",
+    "{b} rewards are actually generous, pleasantly surprised.",
+    "My experience with {b} today was excellent. So convenient!",
 ]
 
 NEUTRAL = [
-    "Anyone know if {b} supports UPI autopay? Asking for a friend.",
-    "Just downloaded {b}, setting up my account now.",
+    "Anyone know if {b} supports the new feature? Asking for a friend.",
+    "Just signed up for {b}, setting up my account now.",
     "Is {b} available in Europe yet? Considering trying it.",
     "{b} vs the competition — what do you all use?",
-    "Updated my {b} app today. Let's see how it goes.",
-    "Does {b} charge a fee for international transfers?",
+    "Updated my {b} today. Let's see how it goes.",
+    "Does {b} charge extra for premium plans?",
 ]
 
 NEGATIVE = [
-    "The {b} app is completely DOWN again!! Can't log in, total outage 😡",
+    "{b} is completely DOWN again!! Can't log in, total outage 😡",
     "{b} charged me twice and won't refund. This is unacceptable.",
-    "Payment failed 3 times on {b}, so buggy right now. Fix this!",
+    "Tried {b} 3 times and it failed, so buggy right now. Fix this!",
     "Is {b} having an outage? Nothing loads, endless errors.",
-    "Worst experience with {b}. Transaction stuck and support is silent.",
-    "{b} crashed mid-payment and took my money. Absolute nightmare.",
+    "Worst experience with {b}. Order stuck and support is silent.",
+    "{b} crashed on me and took my money. Absolute nightmare.",
     "Serious security concern — got a weird login alert on {b}. Data breach??",
     "{b} down for me too. Whole system seems broken this morning.",
-    "So laggy and slow today, {b} can barely process a single payment.",
+    "So laggy and slow today, {b} can barely load anything.",
     "Refund still not processed after a week. {b} is a scam at this point.",
 ]
 
 RECOVERY = [
-    "Looks like {b} is back up now, payment finally went through.",
+    "Looks like {b} is back up now, finally working again.",
     "{b} issue seems resolved for me, thanks for the quick fix.",
     "Still shaky but {b} is slowly recovering I think.",
     "Got my refund from {b} finally. Took a while though.",
@@ -63,8 +72,8 @@ RECOVERY = [
 SOURCES = ["Twitter", "Reddit", "Twitter", "Twitter", "Reddit", "Mastodon"]
 
 
-def _mk(text_pool, brand, ts, ext_i) -> Dict:
-    b = random.choice(BRANDS)
+def _mk(text_pool, brand, variants, ts, ext_i) -> Dict:
+    b = random.choice(variants)
     return {
         "external_id": f"mock-{ext_i}",
         "text": random.choice(text_pool).format(b=b),
@@ -75,7 +84,9 @@ def _mk(text_pool, brand, ts, ext_i) -> Dict:
 
 
 def generate(brand: str = "nimbuspay", hours: int = 6) -> List[Dict]:
-    """Generate a story-driven stream of posts ending 'now'."""
+    """Generate a story-driven stream of posts about `brand`, ending 'now'."""
+    brand = (brand or "nimbuspay").strip().lower()
+    variants = _brand_variants(brand)
     now = datetime.now().replace(second=0, microsecond=0)
     start = now - timedelta(hours=hours)
     posts: List[Dict] = []
@@ -90,7 +101,7 @@ def generate(brand: str = "nimbuspay", hours: int = 6) -> List[Dict]:
                 [POSITIVE, NEUTRAL, NEGATIVE], weights=[0.5, 0.4, 0.1]
             )[0]
             jitter = timedelta(minutes=random.randint(0, 59))
-            posts.append(_mk(pool, brand, t + jitter, i)); i += 1
+            posts.append(_mk(pool, brand, variants, t + jitter, i)); i += 1
         t += timedelta(hours=1)
 
     # Phase 2: the outage spike (last ~2 hours, heavy negativity).
@@ -102,7 +113,7 @@ def generate(brand: str = "nimbuspay", hours: int = 6) -> List[Dict]:
                 [NEGATIVE, NEUTRAL, POSITIVE], weights=[0.8, 0.15, 0.05]
             )[0]
             jitter = timedelta(minutes=random.randint(0, 29))
-            posts.append(_mk(pool, brand, t + jitter, i)); i += 1
+            posts.append(_mk(pool, brand, variants, t + jitter, i)); i += 1
         t += timedelta(minutes=30)
 
     # Phase 3: recovery in the final 30 minutes.
@@ -112,7 +123,7 @@ def generate(brand: str = "nimbuspay", hours: int = 6) -> List[Dict]:
             [RECOVERY, POSITIVE, NEGATIVE], weights=[0.6, 0.2, 0.2]
         )[0]
         jitter = timedelta(minutes=random.randint(0, 29))
-        posts.append(_mk(pool, brand, t + jitter, i)); i += 1
+        posts.append(_mk(pool, brand, variants, t + jitter, i)); i += 1
 
     posts.sort(key=lambda p: p["timestamp"])
     return posts
