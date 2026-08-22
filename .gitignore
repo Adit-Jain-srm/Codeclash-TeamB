@@ -1,6 +1,25 @@
+# Dependencies
+node_modules/
 backend/.venv/
+
+# Database
 backend/sentiment.db
-__pycache__/
+*.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+frontend-v2/dist/
 *.pyc
+__pycache__/
 .DS_Store
+
+# IDE
 .cursor/
+
+# Vercel
+.vercel/
+.vercel

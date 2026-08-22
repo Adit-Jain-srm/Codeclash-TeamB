@@ -1,5 +1,9 @@
 fastapi
 uvicorn[standard]
 pydantic
+pydantic-settings
 vaderSentiment
 httpx
+supabase
+python-dotenv
+apscheduler
