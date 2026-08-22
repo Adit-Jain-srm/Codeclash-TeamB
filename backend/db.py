@@ -28,7 +28,11 @@ from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "sentiment.db")
+# Use /tmp on serverless (Vercel), local dir otherwise
+if os.environ.get("VERCEL"):
+    DB_PATH = "/tmp/sentiment.db"
+else:
+    DB_PATH = os.path.join(os.path.dirname(__file__), "sentiment.db")
 
 
 def _use_supabase() -> bool:
