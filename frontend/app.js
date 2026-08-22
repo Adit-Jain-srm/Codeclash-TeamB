@@ -80,9 +80,9 @@ function renderPosts(posts) {
         <p>${escapeHtml(p.text)}</p>
         <div class="meta">
           <span class="badge ${p.sentiment}">${p.sentiment}</span>
-          <span>📡 ${p.source}</span>
-          <span>🕒 ${fmt(p.timestamp)}</span>
-          <span>🎯 ${p.confidence ?? "-"}</span>
+          <span>${escapeHtml(p.source)}</span>
+          <span>${fmt(p.timestamp)}</span>
+          <span>conf ${p.confidence ?? "-"}</span>
         </div>
       </div>
     </div>`
@@ -106,6 +106,8 @@ function renderDonut(b) {
     },
     options: {
       cutout: "68%",
+      responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { labels: { color: "#93a0c2" } } },
     },
   });
@@ -225,7 +227,7 @@ function renderIncident(i) {
       <div style="display:flex;align-items:center;gap:14px">
         <span class="sev">${i.severity_score}</span>
         <span class="prio ${pclass}">${i.priority}</span>
-        <span class="hint">🕒 ${fmt(i.time_bucket)} · ${i.neg_volume} negative posts</span>
+        <span class="hint">${fmt(i.time_bucket)} · ${i.neg_volume} negative posts</span>
       </div>
       <span class="hint">▼ details</span>
     </div>
@@ -255,28 +257,6 @@ function renderIncident(i) {
   </div>`;
 }
 
-// ---------------------------------------------------------------- live analyzer
-$("analyzeBtn").addEventListener("click", async () => {
-  const text = $("analyzeInput").value.trim();
-  if (!text) return;
-  const r = await api("/api/analyze", {
-    method: "POST",
-    body: JSON.stringify({ text }),
-  });
-  const tokens = r.explanation.length
-    ? r.explanation
-        .map(
-          (t) =>
-            `<span class="token ${t.weight > 0 ? "pos" : "neg"}">${t.token} (${t.weight})</span>`
-        )
-        .join("")
-    : '<span class="hint">No strong sentiment tokens detected.</span>';
-  $("analyzeResult").innerHTML = `
-    <span class="badge ${r.label}">${r.label.toUpperCase()}</span>
-    <span class="hint"> confidence ${r.confidence} · compound ${r.compound}</span>
-    <div style="margin-top:8px">${tokens}</div>`;
-});
-
 // ---------------------------------------------------------------- actions
 $("mockBtn").addEventListener("click", async () => {
   // Use the brand typed in the keyword box; fall back to a tracked keyword,
@@ -287,13 +267,14 @@ $("mockBtn").addEventListener("click", async () => {
     brand = keywords[0] || "";
   }
   if (!brand) {
-    brand = (prompt("Which brand should the simulated stream be about?", "nimbuspay") || "").trim();
+    brand = (prompt("Which brand should the simulated stream be about?", "Acme") || "").trim();
     if (!brand) return;
   }
   $("mockBtn").textContent = "⏳ Streaming…";
+  // fresh:true starts a clean single-brand scenario so runs don't mix brands.
   await api("/api/ingest/mock", {
     method: "POST",
-    body: JSON.stringify({ brand, hours: 6 }),
+    body: JSON.stringify({ brand, hours: 6, fresh: true }),
   });
   $("keywordInput").value = "";
   $("mockBtn").textContent = "⚡ Simulate Live Stream";
