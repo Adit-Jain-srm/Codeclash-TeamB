@@ -93,8 +93,6 @@ async def _scheduled_detection():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    if not db.get_keywords():
-        db.add_keyword("nimbuspay")
     _start_scheduler()
     yield
     if _scheduler:
@@ -140,6 +138,7 @@ class StatusIn(BaseModel):
 class MockIn(BaseModel):
     brand: str = "nimbuspay"
     hours: int = 6
+    fresh: bool = True  # start a clean single-brand scenario (recommended for demos)
 
 
 # ------------------------------ helpers -----------------------------------
@@ -334,17 +333,30 @@ async def ingest(posts: List[RawPost]):
 
 @app.post("/api/ingest/mock")
 async def ingest_mock(payload: MockIn):
-    """Generate a realistic mock stream and ingest it end-to-end."""
-    db.add_keyword(payload.brand)
+    """Generate a realistic mock stream and ingest it end-to-end.
+
+    By default this runs a CLEAN, single-brand scenario: it wipes prior data
+    and makes the requested brand the only tracked keyword.
+    """
+    brand = payload.brand.strip().lower()
+    if payload.fresh:
+        db.reset_all()
+        for k in db.get_keywords():
+            db.remove_keyword(k)
+    db.add_keyword(brand)
     keywords = db.get_keywords()
-    raw = mock_data.generate(brand=payload.brand, hours=payload.hours)
+    raw = mock_data.generate(brand=brand, hours=payload.hours)
     ingested = 0
     for r in raw:
         if _ingest_one_sync(r, keywords, enforce_keywords=False):
             ingested += 1
     # Auto-run detection so incidents appear immediately.
     detection = await _run_detection_async()
-    return {"ingested": ingested, "incidents_detected": len(detection["incidents"])}
+    return {
+        "brand": brand,
+        "ingested": ingested,
+        "incidents_detected": len(detection["incidents"]),
+    }
 
 
 @app.get("/api/keywords")
