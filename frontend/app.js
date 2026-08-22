@@ -279,11 +279,23 @@ $("analyzeBtn").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- actions
 $("mockBtn").addEventListener("click", async () => {
+  // Use the brand typed in the keyword box; fall back to a tracked keyword,
+  // then prompt, so the demo always talks about YOUR brand.
+  let brand = $("keywordInput").value.trim();
+  if (!brand) {
+    const { keywords } = await api("/api/keywords");
+    brand = keywords[0] || "";
+  }
+  if (!brand) {
+    brand = (prompt("Which brand should the simulated stream be about?", "nimbuspay") || "").trim();
+    if (!brand) return;
+  }
   $("mockBtn").textContent = "⏳ Streaming…";
   await api("/api/ingest/mock", {
     method: "POST",
-    body: JSON.stringify({ brand: "nimbuspay", hours: 6 }),
+    body: JSON.stringify({ brand, hours: 6 }),
   });
+  $("keywordInput").value = "";
   $("mockBtn").textContent = "⚡ Simulate Live Stream";
   await refreshAll();
 });
