@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd frontend-v2 && npm install && npm run build",
+  "outputDirectory": "frontend-v2/dist",
+  "framework": "vite",
+  "installCommand": "cd frontend-v2 && npm install",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://pulseguard-api.vercel.app/api/:path*" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ]
+}

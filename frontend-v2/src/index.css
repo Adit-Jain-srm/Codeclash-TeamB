@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root {
+  --color-positive: #10b981;
+  --color-neutral: #94a3b8;
+  --color-negative: #ef4444;
+  --color-anger: #ef4444;
+  --color-fear: #a855f7;
+  --color-disgust: #a16207;
+  --color-sadness: #3b82f6;
+  --color-joy: #10b981;
+  --color-surprise: #f59e0b;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
