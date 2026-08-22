@@ -58,15 +58,21 @@ def _utcnow() -> str:
 # SQLite implementation (fallback)
 # ===========================================================================
 
+_db_initialized = False
+
 def _get_conn() -> sqlite3.Connection:
+    global _db_initialized
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    if not _db_initialized:
+        _init_sqlite_tables(conn)
+        _db_initialized = True
     return conn
 
 
-def _init_sqlite() -> None:
-    conn = _get_conn()
+def _init_sqlite_tables(conn) -> None:
+    """Create tables if they don't exist (called lazily on first connection)."""
     c = conn.cursor()
     c.executescript(
         """
@@ -122,7 +128,6 @@ def _init_sqlite() -> None:
         """
     )
     conn.commit()
-    conn.close()
 
 
 # ===========================================================================
@@ -130,12 +135,13 @@ def _init_sqlite() -> None:
 # ===========================================================================
 
 def init_db() -> None:
-    """Initialize the database. For Supabase, tables are created via migrations."""
+    """Initialize the database. On serverless, this is lazy via _get_conn."""
     if _use_supabase():
         logger.info("Using Supabase as persistence layer")
     else:
         logger.info("Using SQLite as persistence layer (fallback mode)")
-        _init_sqlite()
+        conn = _get_conn()
+        conn.close()
 
 
 # ----------------------------- keywords -----------------------------------
