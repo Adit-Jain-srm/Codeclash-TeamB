@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseGuard · AI Social Sentiment Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◉</span>
+      <div>
+        <h1>PulseGuard</h1>
+        <p>AI-Driven Real-Time Social Sentiment Monitor</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="keyword-box">
+        <input id="keywordInput" placeholder="Track a keyword/brand…" />
+        <button id="addKeywordBtn" class="btn ghost">+ Track</button>
+      </div>
+      <button id="mockBtn" class="btn primary">⚡ Simulate Live Stream</button>
+      <button id="refreshBtn" class="btn ghost">↻ Refresh</button>
+      <button id="resetBtn" class="btn danger">Reset</button>
+    </div>
+  </header>
+
+  <div id="keywordChips" class="chips"></div>
+
+  <main>
+    <!-- KPI cards -->
+    <section class="cards">
+      <div class="card kpi">
+        <span class="kpi-label">Total Mentions</span>
+        <span id="kpiTotal" class="kpi-value">–</span>
+      </div>
+      <div class="card kpi positive">
+        <span class="kpi-label">Positive</span>
+        <span id="kpiPos" class="kpi-value">–</span>
+      </div>
+      <div class="card kpi neutral">
+        <span class="kpi-label">Neutral</span>
+        <span id="kpiNeu" class="kpi-value">–</span>
+      </div>
+      <div class="card kpi negative">
+        <span class="kpi-label">Negative</span>
+        <span id="kpiNeg" class="kpi-value">–</span>
+      </div>
+      <div class="card kpi alert">
+        <span class="kpi-label">Open Incidents</span>
+        <span id="kpiInc" class="kpi-value">–</span>
+      </div>
+    </section>
+
+    <div id="alertBanner" class="alert-banner hidden"></div>
+
+    <div class="grid">
+      <!-- Trend chart -->
+      <section class="card wide">
+        <div class="card-head">
+          <h2>Sentiment Trend Over Time</h2>
+          <span class="hint">Red markers = detected negative spikes</span>
+        </div>
+        <canvas id="trendChart" height="110"></canvas>
+      </section>
+
+      <!-- Donut -->
+      <section class="card">
+        <div class="card-head"><h2>Sentiment Mix</h2></div>
+        <canvas id="donutChart" height="180"></canvas>
+      </section>
+
+      <!-- Live analyzer -->
+      <section class="card">
+        <div class="card-head"><h2>Live AI Analyzer</h2><span class="hint">Explainable</span></div>
+        <textarea id="analyzeInput" placeholder="Paste a post to classify…"></textarea>
+        <button id="analyzeBtn" class="btn primary full">Analyze Sentiment</button>
+        <div id="analyzeResult" class="analyze-result"></div>
+      </section>
+
+      <!-- Trending topics -->
+      <section class="card">
+        <div class="card-head"><h2>Why Sentiment Is Changing</h2><span class="hint">TF-IDF topics</span></div>
+        <div id="topics" class="topics"></div>
+      </section>
+
+      <!-- Incidents -->
+      <section class="card wide">
+        <div class="card-head">
+          <h2>🚨 Detected Incidents</h2>
+          <span class="hint">Ranked by AI severity score</span>
+        </div>
+        <div id="incidents" class="incidents"></div>
+      </section>
+
+      <!-- Recent posts -->
+      <section class="card wide">
+        <div class="card-head"><h2>Recent Mentions</h2></div>
+        <div id="posts" class="posts"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <span>PulseGuard · Code Clash Team B · AI: VADER + domain crisis lexicon · Spike: moving-avg + z-score · Severity: volume × velocity × keyword</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

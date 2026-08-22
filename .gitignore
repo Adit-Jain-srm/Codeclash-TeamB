@@ -1,1 +1,6 @@
+backend/.venv/
+backend/sentiment.db
+__pycache__/
+*.pyc
+.DS_Store
 .cursor/

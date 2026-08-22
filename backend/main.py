@@ -1,0 +1,293 @@
+"""
+Social Sentiment Monitor - API
+
+FastAPI backend that ingests posts, runs AI sentiment analysis, detects
+negative-sentiment spikes, scores incident severity, and supports team
+collaboration (comments / action notes).
+
+Run:
+    uvicorn main:app --reload --port 8000
+
+API overview:
+    POST   /api/ingest              Ingest posts (list) -> AI-scored & stored
+    POST   /api/ingest/mock         Generate + ingest a story-driven mock stream
+    GET    /api/keywords            List tracked keywords
+    POST   /api/keywords            Add a tracked keyword
+    DELETE /api/keywords/{term}     Remove a tracked keyword
+    GET    /api/posts               Recent posts (filterable by sentiment)
+    GET    /api/dashboard           Aggregated stats for the dashboard
+    GET    /api/trends              Time-bucketed sentiment trend series
+    POST   /api/analyze             Ad-hoc: analyse arbitrary text (explainable)
+    POST   /api/detect              Run spike detection -> create/refresh incidents
+    GET    /api/incidents           Ranked incidents (with topics + comments)
+    POST   /api/incidents/{id}/comments   Add a comment / action note
+    POST   /api/incidents/{id}/status     Update incident status
+    POST   /api/reset               Wipe all data (demo convenience)
+"""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import List, Optional
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import db
+import mock_data
+from ai_engine import analyze as ai_analyze
+from analytics import bucket_series, detect_spikes, extract_topics, severity_score
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    # Seed default tracked keyword so the demo is one-click.
+    if not db.get_keywords():
+        db.add_keyword("nimbuspay")
+    yield
+
+
+app = FastAPI(title="AI Social Sentiment Monitor", version="1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# --------------------------- request models -------------------------------
+class RawPost(BaseModel):
+    text: str
+    source: str = "Unknown"
+    timestamp: Optional[str] = None
+    external_id: Optional[str] = None
+    matched_keyword: Optional[str] = None
+
+
+class KeywordIn(BaseModel):
+    term: str
+
+
+class AnalyzeIn(BaseModel):
+    text: str
+
+
+class CommentIn(BaseModel):
+    author: str
+    body: str
+    kind: str = "comment"  # "comment" | "action_note"
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+class MockIn(BaseModel):
+    brand: str = "nimbuspay"
+    hours: int = 6
+
+
+# ------------------------------ helpers -----------------------------------
+def _matches_keywords(text: str, keywords: List[str]) -> Optional[str]:
+    low = text.lower()
+    for k in keywords:
+        if k in low:
+            return k
+    return None
+
+
+def _ingest_one(raw: dict, keywords: List[str], enforce_keywords: bool) -> Optional[int]:
+    text = raw["text"]
+    matched = raw.get("matched_keyword") or _matches_keywords(text, keywords)
+    # Keyword/brand tracking: only process posts that match tracked terms.
+    if enforce_keywords and keywords and not matched:
+        return None
+
+    result = ai_analyze(text)
+    post = {
+        "external_id": raw.get("external_id"),
+        "text": text,
+        "source": raw.get("source", "Unknown"),
+        "timestamp": raw.get("timestamp") or datetime.now().isoformat(),
+        "matched_keyword": matched,
+        "sentiment": result["label"],
+        "confidence": result["confidence"],
+        "compound": result["compound"],
+        "explanation": result["explanation"],
+    }
+    return db.insert_post(post)
+
+
+# ------------------------------ endpoints ---------------------------------
+@app.post("/api/analyze")
+def analyze_text(payload: AnalyzeIn):
+    """Explainable ad-hoc sentiment analysis (great for a live demo)."""
+    return ai_analyze(payload.text)
+
+
+@app.post("/api/ingest")
+def ingest(posts: List[RawPost]):
+    keywords = db.get_keywords()
+    ingested, skipped = 0, 0
+    for p in posts:
+        pid = _ingest_one(p.model_dump(), keywords, enforce_keywords=True)
+        if pid:
+            ingested += 1
+        else:
+            skipped += 1
+    return {"ingested": ingested, "skipped_no_keyword": skipped}
+
+
+@app.post("/api/ingest/mock")
+def ingest_mock(payload: MockIn):
+    """Generate a realistic mock stream and ingest it end-to-end."""
+    db.add_keyword(payload.brand)
+    keywords = db.get_keywords()
+    raw = mock_data.generate(brand=payload.brand, hours=payload.hours)
+    ingested = 0
+    for r in raw:
+        if _ingest_one(r, keywords, enforce_keywords=False):
+            ingested += 1
+    # Auto-run detection so incidents appear immediately.
+    detection = run_detection()
+    return {"ingested": ingested, "incidents_detected": len(detection["incidents"])}
+
+
+@app.get("/api/keywords")
+def list_keywords():
+    return {"keywords": db.get_keywords()}
+
+
+@app.post("/api/keywords")
+def add_keyword(payload: KeywordIn):
+    db.add_keyword(payload.term)
+    return {"keywords": db.get_keywords()}
+
+
+@app.delete("/api/keywords/{term}")
+def delete_keyword(term: str):
+    db.remove_keyword(term)
+    return {"keywords": db.get_keywords()}
+
+
+@app.get("/api/posts")
+def posts(limit: int = 50, sentiment: Optional[str] = None):
+    return {"posts": db.get_posts(limit=limit, sentiment=sentiment)}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    all_posts = db.get_posts()
+    total = len(all_posts)
+    counts = {"positive": 0, "neutral": 0, "negative": 0}
+    for p in all_posts:
+        counts[p["sentiment"]] += 1
+    neg_ratio = round(counts["negative"] / total, 3) if total else 0.0
+
+    # Overall topics driving negative sentiment (exclude tracked brand names).
+    neg_texts = [p["text"] for p in all_posts if p["sentiment"] == "negative"]
+    topics = extract_topics(neg_texts, top_n=8, exclude=set(db.get_keywords()))
+
+    return {
+        "total_mentions": total,
+        "sentiment_breakdown": counts,
+        "negative_ratio": neg_ratio,
+        "trending_negative_topics": topics,
+        "open_incidents": sum(1 for i in db.get_incidents() if i["status"] == "open"),
+        "recent_posts": db.get_posts(limit=10),
+    }
+
+
+@app.get("/api/trends")
+def trends(bucket_minutes: int = 30):
+    series = bucket_series(db.get_all_posts_for_analytics(), bucket_minutes)
+    spikes = detect_spikes(series)
+    return {"series": series, "spikes": spikes, "bucket_minutes": bucket_minutes}
+
+
+def run_detection(bucket_minutes: int = 30):
+    """Detect spikes and materialise them as ranked, scored incidents."""
+    analytics_posts = db.get_all_posts_for_analytics()
+    series = bucket_series(analytics_posts, bucket_minutes)
+    spikes = detect_spikes(series)
+
+    created = []
+    for spike in spikes:
+        # Gather the negative posts inside this spike bucket for evidence/topics.
+        bucket_start = datetime.fromisoformat(spike["time"])
+        bucket_posts = [
+            p
+            for p in analytics_posts
+            if p["sentiment"] == "negative"
+            and 0 <= (p["timestamp"] - bucket_start).total_seconds() < bucket_minutes * 60
+        ]
+        texts = [p["text"] for p in bucket_posts]
+        topics = extract_topics(texts, top_n=6, exclude=set(db.get_keywords()))
+        sev = severity_score(
+            neg_volume=spike["negative"],
+            rate_of_change=spike["rate_of_change"],
+            topics=topics,
+            texts=texts,
+            total_volume=next(
+                (b["total"] for b in series if b["time"] == spike["time"]), spike["negative"]
+            ),
+        )
+        inc = {
+            "time_bucket": spike["time"],
+            "severity_score": sev["score"],
+            "priority": sev["priority"],
+            "neg_volume": spike["negative"],
+            "total_volume": sev["total_volume"],
+            "factors": sev["factors"],
+            "topics": topics,
+            "sample_posts": texts[:4],
+        }
+        iid = db.upsert_incident(inc)
+        inc["id"] = iid
+        created.append(inc)
+
+    return {"incidents": created}
+
+
+@app.post("/api/detect")
+def detect(bucket_minutes: int = 30):
+    return run_detection(bucket_minutes)
+
+
+@app.get("/api/incidents")
+def incidents():
+    return {"incidents": db.get_incidents()}
+
+
+@app.post("/api/incidents/{incident_id}/comments")
+def add_incident_comment(incident_id: int, payload: CommentIn):
+    comment = db.add_comment(incident_id, payload.author, payload.body, payload.kind)
+    return comment
+
+
+@app.post("/api/incidents/{incident_id}/status")
+def update_status(incident_id: int, payload: StatusIn):
+    db.set_incident_status(incident_id, payload.status)
+    return {"ok": True, "status": payload.status}
+
+
+@app.post("/api/reset")
+def reset():
+    db.reset_all()
+    return {"ok": True}
+
+
+# ------------------------- serve the frontend -----------------------------
+FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+    @app.get("/")
+    def index():
+        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
